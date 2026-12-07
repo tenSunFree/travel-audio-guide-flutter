@@ -425,7 +425,7 @@ retry.
   tests on Android emulators in two tiers: a single **smoke** run (API 36, `pixel_6`) for pull
   requests to `main`/`develop`, and a sampled **compatibility matrix** (minSdk, production,
   small phone, tablet in both orientations) for pull requests to `release/**`, `release/**`
-  pushes, the nightly schedule, and manual `full` dispatch — see
+  pushes, the Mon/Wed/Fri schedule, and manual `full` dispatch — see
   [CI Compatibility Matrix](#ci-compatibility-matrix). Fork and Dependabot PRs cannot read the
   staging Firebase secret, so the job is skipped for them instead of failing. It is report-only for
   now: only the aggregate `Integration result` check should become required, and only after the
@@ -827,7 +827,7 @@ maintained once:
 | Trigger                                                                   | Suite                           |
 |---------------------------------------------------------------------------|---------------------------------|
 | Pull request → `main` / `develop`                                         | Smoke                           |
-| Pull request → `release/**`, push → `release/**`, nightly (default branch) | Full compatibility matrix       |
+| Pull request → `release/**`, push → `release/**`, scheduled Mon/Wed/Fri (default branch) | Full compatibility matrix       |
 | Manual (`workflow_dispatch`)                                              | `smoke` or `full` (selectable)  |
 
 The full matrix samples each axis independently — it is deliberately **not** API × device ×
@@ -839,6 +839,8 @@ orientation (3 × 3 × 2 = 18 runs):
 | `production`  | 36  | `pixel_6`      | natural             | Production baseline (Play target)    |
 | `small-phone` | 36  | `Nexus 5`      | natural             | Small-screen layout / overflow       |
 | `tablet`      | 36  | `pixel_tablet` | natural + 90°       | Large-screen layout in both orientations |
+
+The scheduled run uses `cron: '0 18 * * 0,2,4'` (UTC), which is 02:00 Taiwan time on Monday, Wednesday and Friday. GitHub runs scheduled workflows against the default branch.
 
 That is 4 emulator configurations and 5 suite runs. Notes:
 

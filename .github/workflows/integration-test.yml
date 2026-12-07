@@ -8,7 +8,7 @@ name: Integration Test
 #
 # PR -> release/**
 # push -> release/**
-# nightly
+# scheduled (Mon/Wed/Fri 02:00 Taiwan time)
 # manual full
 #   -> compatibility matrix
 #
@@ -43,9 +43,9 @@ on:
       - 'release/**'
 
   schedule:
-    # 02:00 Asia/Taipei = 18:00 UTC (previous day).
+    # Mon/Wed/Fri 02:00 Asia/Taipei = Sun/Tue/Thu 18:00 UTC.
     # GitHub scheduled workflows run from the default branch.
-    - cron: '0 18 * * *'
+    - cron: '0 18 * * 0,2,4'
 
   workflow_dispatch:
     inputs:
@@ -64,7 +64,7 @@ concurrency:
   group: integration-test-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
 
   # Only superseded PR runs should be cancelled.
-  # Release pushes / nightly / manual runs should be allowed to finish.
+  # Release pushes / scheduled / manual runs should be allowed to finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
