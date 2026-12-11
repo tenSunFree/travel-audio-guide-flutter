@@ -213,11 +213,21 @@ adb_device shell settings put system accelerometer_rotation 0
 # ---------------------------------------------------------------------------
 
 warm_up_android_build() {
-    local attempt status log_file
+    local attempt status log_file target
     local -a delays=(45 90)
 
     # Use the same Flutter selection and APK flavor as the integration suite.
     source "scripts/_fvm.sh"
+
+    # Build with an integration test as the entrypoint, like the suite does.
+    # lib/main_<flavor>.dart imports a git-ignored Firebase options file that
+    # CI does not restore for these hermetic tests, so it cannot be used here.
+    target="$(find integration_test -name '*_test.dart' | LC_ALL=C sort | sed -n '1p')"
+    if [[ -z "$target" ]]; then
+        echo "ERROR: no integration_test/*_test.dart file found for the warm-up."
+        return 1
+    fi
+    echo "==> Warm-up target: $target"
 
     for attempt in 1 2 3; do
         log_file="$OUT_DIR/gradle-warmup-attempt-${attempt}.log"
@@ -227,7 +237,7 @@ warm_up_android_build() {
         # dependencies report can succeed even when dependencies are FAILED.
         # FLUTTER_CMD is intentionally unquoted (it may be 'fvm flutter').
         if $FLUTTER_CMD build apk --debug --flavor "$FLAVOR" \
-            -t "lib/main_${FLAVOR}.dart" --no-pub 2>&1 | tee "$log_file"; then
+            -t "$target" --no-pub 2>&1 | tee "$log_file"; then
             return 0
         else
             status=$?
