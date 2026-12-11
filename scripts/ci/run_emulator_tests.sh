@@ -8,9 +8,10 @@
 #
 #   1. Wait for emulator
 #   2. Disable automatic rotation
-#   3. Run integration tests for requested rotations
-#   4. Collect diagnostics on failure
-#   5. Restore natural orientation before exit
+#   3. Warm up the Android build, retrying transient HTTP 429 failures
+#   4. Run integration tests for requested rotations
+#   5. Collect diagnostics on failure
+#   6. Restore natural orientation before exit
 #
 # The actual Flutter integration-test command remains in:
 #
@@ -205,6 +206,60 @@ echo ""
 # ---------------------------------------------------------------------------
 
 adb_device shell settings put system accelerometer_rotation 0
+
+
+# ---------------------------------------------------------------------------
+# Gradle warm-up
+# ---------------------------------------------------------------------------
+
+warm_up_android_build() {
+    local attempt status log_file target
+    local -a delays=(45 90)
+
+    # Use the same Flutter selection and APK flavor as the integration suite.
+    source "scripts/_fvm.sh"
+
+    # Build with an integration test as the entrypoint, like the suite does.
+    # lib/main_<flavor>.dart imports a git-ignored Firebase options file that
+    # CI does not restore for these hermetic tests, so it cannot be used here.
+    target="$(find integration_test -name '*_test.dart' | LC_ALL=C sort | sed -n '1p')"
+    if [[ -z "$target" ]]; then
+        echo "ERROR: no integration_test/*_test.dart file found for the warm-up."
+        return 1
+    fi
+    echo "==> Warm-up target: $target"
+
+    for attempt in 1 2 3; do
+        log_file="$OUT_DIR/gradle-warmup-attempt-${attempt}.log"
+        echo "==> Android build warm-up (attempt $attempt/3)"
+
+        # A real APK build fails on unresolved dependencies; a Gradle
+        # dependencies report can succeed even when dependencies are FAILED.
+        # FLUTTER_CMD is intentionally unquoted (it may be 'fvm flutter').
+        if $FLUTTER_CMD build apk --debug --flavor "$FLAVOR" \
+            -t "$target" --no-pub 2>&1 | tee "$log_file"; then
+            return 0
+        else
+            status=$?
+        fi
+
+        if ! grep -Eqi 'status code:? 429|HTTP/[0-9.]+ 429|429 Too Many Requests' "$log_file"; then
+            echo "ERROR: warm-up failed without an HTTP 429; not retrying."
+            return "$status"
+        fi
+
+        if [[ "$attempt" -eq 3 ]]; then
+            echo "ERROR: HTTP 429 persisted after three warm-up attempts."
+            return "$status"
+        fi
+
+        echo "==> HTTP 429; retrying in ${delays[attempt-1]} seconds."
+        sleep "${delays[attempt-1]}"
+    done
+}
+
+# Fail before running the suite if the Android build cannot complete.
+warm_up_android_build
 
 
 # ---------------------------------------------------------------------------
