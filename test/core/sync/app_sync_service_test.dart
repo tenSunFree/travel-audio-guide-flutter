@@ -344,15 +344,19 @@ void main() {
       ).called(1);
     });
 
-    test('該頁資料為空時立刻停止翻頁', () async {
+    test('未達 total 就遇到空頁，停止且不得記錄同步成功', () async {
       when(
         () => activityRemote.getActivities(lang: any(named: 'lang'), page: 1),
       ).thenAnswer(
         (_) async => const ActivityPageModel(total: 5, page: 1, data: []),
       );
-      await service.forceSync(SyncTarget.activities);
+      await expectLater(
+        service.forceSync(SyncTarget.activities),
+        throwsStateError,
+      );
       final all = await db.activityDao.getAll();
       expect(all, isEmpty);
+      expect(await db.syncMetaDao.getLastSyncedAt(_activityKey), isNull);
       verifyNever(
         () => activityRemote.getActivities(lang: any(named: 'lang'), page: 2),
       );

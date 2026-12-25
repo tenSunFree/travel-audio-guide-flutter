@@ -10,10 +10,17 @@ import 'package:flutter_travel_audio_guide/features/audio_guide/data/datasources
 import 'package:flutter_travel_audio_guide/features/audio_guide/data/models/audio_guide_model.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-enum SyncTarget { attractions, audioGuides, activities }
+enum SyncTarget {
+  attractions('sync_attractions'),
+  audioGuides('sync_audio_guides'),
+  activities('sync_activities');
+
+  const SyncTarget(this.metaKey);
+  final String metaKey;
+}
 
 class AppSyncService {
-  const AppSyncService({
+  AppSyncService({
     required this.db,
     required this.attractionRemote,
     required this.audioGuideRemote,
@@ -25,9 +32,22 @@ class AppSyncService {
   final AudioGuideRemoteDataSource audioGuideRemote;
   final ActivityRemoteDataSource activityRemote;
 
-  static const _attractionKey = 'sync_attractions';
-  static const _audioGuideKey = 'sync_audio_guides';
-  static const _activityKey = 'sync_activities';
+  final _inFlight = <String, Future<void>>{};
+  static final String _attractionKey = SyncTarget.attractions.metaKey;
+  static final String _audioGuideKey = SyncTarget.audioGuides.metaKey;
+  static final String _activityKey = SyncTarget.activities.metaKey;
+
+  Future<void> _runSync(String key, Future<void> Function() sync) {
+    return _inFlight[key] ??= Future<void>.microtask(() async {
+      try {
+        await sync();
+        await db.syncMetaDao.saveLastSyncedAt(key);
+      } finally {
+        _inFlight.remove(key);
+      }
+    });
+  }
+
   static const _attractionTtl = Duration(hours: 1);
   static const _audioGuideTtl = Duration(hours: 1);
   static const _activityTtl = Duration(hours: 1);
@@ -67,8 +87,7 @@ class AppSyncService {
         lastSyncedAt == null || DateTime.now().difference(lastSyncedAt) >= ttl;
     if (!needSync) return;
     try {
-      await sync();
-      await db.syncMetaDao.saveLastSyncedAt(key);
+      await _runSync(key, sync);
     } catch (e, st) {
       AppLogger.error('[$key] sync failed', exception: e, stackTrace: st);
       // A warning, not an error
@@ -182,17 +201,21 @@ class AppSyncService {
       final data = (pageModel as dynamic).data as List;
       final total = (pageModel as dynamic).total as int;
       if (data.isEmpty) {
-        AppLogger.info('[$debugName] page $page: empty data, stop fetching');
-        break;
+        if (all.length < total) {
+          throw StateError(
+            '[$debugName] incomplete pagination: ${all.length}/$total',
+          );
+        }
+        return all;
       }
       all.addAll(data.cast<T>());
       AppLogger.info(
         '[$debugName] page $page: ${data.length} items, total fetched: ${all.length}/$total',
       );
-      if (all.length >= total) break;
+      if (all.length >= total) return all;
       page++;
     }
-    return all;
+    throw StateError('[$debugName] pagination exceeded $maxPages pages');
   }
 
   static String _normalize(String s) =>
@@ -219,14 +242,11 @@ class AppSyncService {
       action: () async {
         switch (target) {
           case SyncTarget.attractions:
-            await _syncAttractions();
-            await db.syncMetaDao.saveLastSyncedAt(_attractionKey);
+            await _runSync(_attractionKey, _syncAttractions);
           case SyncTarget.audioGuides:
-            await _syncAudioGuides();
-            await db.syncMetaDao.saveLastSyncedAt(_audioGuideKey);
+            await _runSync(_audioGuideKey, _syncAudioGuides);
           case SyncTarget.activities:
-            await _syncActivities();
-            await db.syncMetaDao.saveLastSyncedAt(_activityKey);
+            await _runSync(_activityKey, _syncActivities);
         }
       },
     );
